@@ -1,5 +1,3 @@
-# Arch Linux scripts
-
 Scripts packaged up for Arch Linux.
 
 ## Packages
