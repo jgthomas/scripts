@@ -1,6 +1,6 @@
 # Arch Linux scripts
 
-This repository contains scripts packaged for Arch Linux.
+Scripts packaged up for Arch Linux.
 
 ## Packages
 
