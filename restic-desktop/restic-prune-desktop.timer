@@ -1,0 +1,9 @@
+[Unit]
+Description=Prune the desktop restic repository weekly
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

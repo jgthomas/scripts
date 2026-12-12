@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+lock=$1
+shift
+job=${1##*/}
+backup=false
+lock_wait=0
+delays=(0 900 1800)
+command=("$@")
+if [[ $job == restic-backup-desktop ]]; then
+    backup=true
+    # An integrity check already holding the lock can take up to 12 hours.
+    lock_wait=44100
+    delays=(0 300 900)
+    command=(timeout --kill-after=30s 6h "$@")
+fi
+
+for delay in "${delays[@]}"; do
+    if (( delay )); then
+        printf '%s retry in %s seconds.\n' "$job" "$delay" >&2
+        sleep "$delay"
+    fi
+
+    if flock --timeout "$lock_wait" --conflict-exit-code 75 "$lock" "${command[@]}"; then
+        exit 0
+    else
+        status=$?
+    fi
+
+    case $status in
+        11|75) printf '%s deferred because the repository is busy.\n' "$job" >&2 ;;
+        3|10|12) exit "$status" ;;
+        *)
+            if ! $backup; then
+                exit "$status"
+            fi
+            printf '%s failed with exit status %s.\n' "$job" "$status" >&2
+            ;;
+    esac
+    if $backup; then
+        lock_wait=900
+    fi
+done
+
+printf '%s exhausted its retry attempts.\n' "$job" >&2
+exit "$status"

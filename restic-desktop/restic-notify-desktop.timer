@@ -1,0 +1,8 @@
+[Unit]
+Description=Retry queued desktop restic alerts every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+
+[Install]
+WantedBy=timers.target

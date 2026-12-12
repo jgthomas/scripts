@@ -1,0 +1,8 @@
+[Unit]
+Description=Check when the last successful desktop restic backup completed
+OnFailure=restic-notify-failure@%N.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1min
+ExecStart=/usr/bin/restic-check-desktop-freshness %S/restic-desktop/last-success

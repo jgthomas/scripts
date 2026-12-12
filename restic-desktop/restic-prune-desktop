@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/restic"
+source "$config_dir/desktop.env"
+
+repository_flags=(--retry-lock 15m)
+preview=()
+no_lock=false
+for option in "$@"; do
+    case $option in
+        --dry-run|-n) preview=(--dry-run) ;;
+        --no-cache) repository_flags+=(--no-cache) ;;
+        --no-lock) no_lock=true ;;
+        *)
+            printf '%s\n' 'Usage: restic-prune-desktop [--dry-run [--no-lock]] [--no-cache]' >&2
+            exit 2
+            ;;
+    esac
+done
+if $no_lock; then
+    if (( ${#preview[@]} == 0 )); then
+        printf '%s\n' '--no-lock requires --dry-run.' >&2
+        exit 2
+    fi
+    repository_flags+=(--no-lock)
+fi
+
+now=$(date +%s)
+recent_success=$((now - 48 * 60 * 60))
+pending_cutoff=$((now - 14 * 24 * 60 * 60))
+snapshot_rows=$(restic "${repository_flags[@]}" snapshots --json --group-by '' \
+    --host '' --tag desktop --tag desktop-pending |
+    jq -r '.[] | [(.tags | if index("desktop") then "desktop" else "desktop-pending" end), .id, .time] | @tsv')
+
+has_recent_success=false
+expired_pending=()
+while IFS=$'\t' read -r tag id timestamp; do
+    [[ -n $id ]] || continue
+    epoch=$(date -d "$timestamp" +%s)
+    if [[ $tag == desktop ]] && (( epoch >= recent_success && epoch <= now )); then
+        has_recent_success=true
+    elif [[ $tag == desktop-pending ]] && (( epoch < pending_cutoff )); then
+        expired_pending+=("$id")
+    fi
+done <<< "$snapshot_rows"
+
+restic "${repository_flags[@]}" forget \
+    --host '' --tag desktop \
+    --keep-within-daily 7d \
+    --keep-within-weekly 42d \
+    --keep-within-monthly 1y \
+    --prune "${preview[@]}"
+
+if ! $has_recent_success; then
+    printf '%s\n' 'Pending snapshots kept because no successful backup exists from the last 48 hours.'
+elif (( ${#expired_pending[@]} )); then
+    printf 'Pending snapshots older than 14 days selected for cleanup: %d\n' "${#expired_pending[@]}"
+    if (( ${#preview[@]} )); then
+        printf '  %s\n' "${expired_pending[@]}"
+    else
+        restic "${repository_flags[@]}" forget --host '' --prune -- "${expired_pending[@]}"
+    fi
+fi

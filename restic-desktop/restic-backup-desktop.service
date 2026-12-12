@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the desktop to Backblaze B2 with restic
+OnFailure=restic-notify-failure@%N.service
+
+[Service]
+Type=oneshot
+StateDirectory=restic-desktop
+TimeoutStartSec=32h
+ExecStart=/usr/bin/restic-run-desktop %t/restic-desktop.lock /usr/bin/restic-backup-desktop
+ExecStartPost=/usr/bin/touch %S/restic-desktop/last-success

@@ -1,0 +1,8 @@
+[Unit]
+Description=Show a desktop notification for a failed restic job
+
+[Service]
+Type=oneshot
+StateDirectory=restic-desktop
+TimeoutStartSec=1min
+ExecStart=/usr/bin/restic-notify-desktop %S/restic-desktop %i.service

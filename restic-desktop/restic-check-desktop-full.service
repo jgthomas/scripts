@@ -1,0 +1,9 @@
+[Unit]
+Description=Read and verify all desktop restic backup data
+After=restic-backup-desktop.service
+OnFailure=restic-notify-failure@%N.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=12h
+ExecStart=/usr/bin/restic-run-desktop %t/restic-desktop.lock /usr/bin/restic-check-desktop --read-data

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/restic"
+source "$config_dir/desktop.env"
+
+run_tag="desktop-run-$(cat /proc/sys/kernel/random/uuid)"
+restic --retry-lock 15m backup "$HOME" \
+    --one-file-system \
+    --exclude-file="$config_dir/desktop.excludes" \
+    --exclude "$config_dir/desktop.env" \
+    --exclude "$config_dir/desktop.password" \
+    --tag "desktop-pending,$run_tag"
+
+# Restic can create a snapshot and return a failure for unreadable files.
+exec restic --retry-lock 15m tag --tag "$run_tag" \
+    --remove "desktop-pending,$run_tag" --add desktop

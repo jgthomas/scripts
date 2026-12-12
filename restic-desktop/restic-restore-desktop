@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    printf '%s\n' 'Usage:' \
+        '  restic-restore-desktop TARGET [SNAPSHOT]' \
+        '  restic-restore-desktop --test [SNAPSHOT]'
+}
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+    usage
+    exit 0
+fi
+if (( $# < 1 || $# > 2 )); then
+    usage >&2
+    exit 2
+fi
+
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/restic"
+source "$config_dir/desktop.env"
+snapshot=${2:-latest}
+selection=(--host '' -- "$snapshot")
+if [[ $snapshot == latest ]]; then
+    host="${RESTIC_HOST:-$(< /proc/sys/kernel/hostname)}"
+    selection=(--tag desktop --host "$host" --path "$HOME" --latest 1)
+fi
+snapshots=$(restic --retry-lock 15m snapshots --json --group-by '' "${selection[@]}")
+if ! info=$(jq -ce '
+    select(length == 1) | .[0]
+    | select(.tags | index("desktop") or index("desktop-pending"))
+    | select(.paths | length == 1)
+' <<< "$snapshots"); then
+    if [[ $snapshot == latest ]]; then
+        printf 'No unambiguous desktop snapshot for host %s and path %s. Choose a snapshot ID from this list.\n' \
+            "$host" "$HOME" >&2
+        restic --retry-lock 15m snapshots --tag desktop --host '' --latest 1 >&2
+    else
+        printf '%s\n' 'Could not select a desktop snapshot with a single source directory.' >&2
+    fi
+    exit 1
+fi
+snapshot_id=$(jq -r '.id' <<< "$info")
+source_dir=$(jq -r '.paths[0]' <<< "$info")
+jq -r '"Selected snapshot \(.short_id) from \(.time) on \(.hostname) with source \(.paths[0])"' <<< "$info"
+if jq -e '.tags | index("desktop-pending") != null' <<< "$info" >/dev/null; then
+    printf '%s\n' 'This snapshot came from a backup that did not finish successfully and may omit files.' >&2
+fi
+
+if [[ $1 == --test ]]; then
+    if ! sample=$(restic --retry-lock 15m ls --json "$snapshot_id" |
+        jq -nre '
+            reduce inputs as $node (null;
+                if $node.type == "file" and $node.size <= 65536
+                    and (. == null or (.size == 0 and $node.size > 0))
+                then $node else . end
+            ) | .path | select(. != null) + "/"
+        '); then
+        printf '%s\n' 'The desktop snapshot contains no regular file of 64 KiB or less to test.' >&2
+        exit 1
+    fi
+    sample=${sample%/}
+    name=${sample##*/}
+    pattern=${name//\\/\\\\}
+    pattern=${pattern//\*/\\*}
+    pattern=${pattern//\?/\\?}
+    pattern=${pattern//\[/\\[}
+    test_dir=$(mktemp -d)
+    trap 'rm -rf -- "$test_dir"' EXIT
+
+    restic --retry-lock 15m restore --target "$test_dir" --include "/$pattern" --verify \
+        -- "$snapshot_id:${sample%/*}"
+    if [[ ! -f "$test_dir/$name" || -L "$test_dir/$name" ]]; then
+        printf '%s\n' 'The selected test file was not restored as a regular file.' >&2
+        exit 1
+    fi
+    printf 'Test restore passed. Restic restored and verified %q.\n' "$sample"
+    exit 0
+fi
+
+target=$1
+while [[ $target != / ]]; do
+    case $target in
+        */) target=${target%/} ;;
+        */.) target=${target%/.} ;;
+        *) break ;;
+    esac
+done
+if [[ -e $target || -L $target ]]; then
+    shopt -s nullglob dotglob
+    entries=("$target"/*)
+    if [[ ! -d $target || -L $target || ! -r $target || ! -x $target || ${#entries[@]} -ne 0 ]]; then
+        printf 'Restore target must be a new or empty directory: %s\n' "$target" >&2
+        exit 2
+    fi
+else
+    mkdir -m 700 -- "$target"
+fi
+
+exec restic --retry-lock 15m restore --target "$target" --overwrite never --verify -- "$snapshot_id:$source_dir"

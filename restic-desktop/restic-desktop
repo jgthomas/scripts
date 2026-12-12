@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+show_help() {
+cat <<'HELP'
+Restic desktop backup commands
+
+  restic-desktop status                 Show last success, service states, and timers.
+  restic-desktop enable                 Enable and start all five scheduled timers.
+  restic-desktop disable                Stop and disable all five scheduled timers.
+  restic-desktop backup                 Run the desktop backup service now.
+  restic-desktop snapshots              List snapshots, including pending ones.
+  restic-desktop restore TARGET [ID]    Restore into a new or empty directory.
+  restic-desktop test [ID]              Restore and verify one small file.
+  restic-desktop check                  Check repository structure.
+  restic-desktop check --full           Read and verify all stored data packs.
+  restic-desktop prune --dry-run        Preview the retention policy.
+  restic-desktop prune                  Apply retention and prune unused data.
+  restic-desktop logs                   Show recent journal entries for desktop jobs.
+
+Restore and test default to the latest successful snapshot for this host and
+home path. Supply an ID to recover a particular snapshot or an older installation.
+Backup, check, and prune wait for their systemd services to finish.
+Enabling timers may start missed jobs immediately. Disabling timers lets jobs
+already running finish and leaves manual commands available.
+
+First-time setup
+  Create the config directory and empty files from Bash.
+    cfg="${XDG_CONFIG_HOME:-$HOME/.config}/restic"
+    ( umask 077; mkdir -p "$cfg" && touch "$cfg"/{desktop.env,desktop.password,desktop.excludes} )
+    chmod 600 "$cfg"/{desktop.env,desktop.password}
+
+  Put these exports in desktop.env, with your private Backblaze bucket and
+  application key details.
+    export RESTIC_REPOSITORY='s3:https://S3-ENDPOINT/BUCKET'
+    export AWS_ACCESS_KEY_ID='B2-KEY-ID'
+    export AWS_SECRET_ACCESS_KEY='B2-APPLICATION-KEY'
+    export RESTIC_PASSWORD_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/restic/desktop.password"
+
+  Put the repository password on one line in desktop.password. Add any
+  paths to skip to desktop.excludes, one per line. Keep the repository
+  location, password, and a way to regain bucket access outside this desktop.
+  The backup script excludes desktop.env and desktop.password automatically.
+
+  Create a new repository once.
+    ( source "$cfg/desktop.env" && restic init )
+  To check access to an existing repository, run restic-desktop snapshots.
+
+  Run the first scheduled-service backup manually and test recovery.
+    systemctl --user daemon-reload
+    restic-desktop backup
+    restic-desktop test
+
+  After both pass, enable the timers.
+    restic-desktop enable
+HELP
+}
+
+usage_error() {
+    printf 'Invalid arguments. Run restic-desktop for help.\n' >&2
+    exit 2
+}
+
+require_no_args() {
+    if (( $# )); then
+        usage_error
+    fi
+}
+
+show_status() {
+    local stamp="${XDG_STATE_HOME:-$HOME/.local/state}/restic-desktop/last-success"
+    local result=0
+
+    printf '%s\n' 'Last successful backup through systemd'
+    if [[ -f $stamp ]]; then
+        date --iso-8601=seconds -r "$stamp"
+    else
+        printf '%s\n' 'No successful run recorded.'
+    fi
+
+    printf '\n%s\n' 'Desktop services'
+    systemctl --user --no-pager show --property=Id,LoadState,ActiveState,SubState,Result \
+        restic-backup-desktop.service restic-prune-desktop.service \
+        restic-check-desktop.service restic-check-desktop-full.service \
+        restic-check-desktop-freshness.service restic-notify-desktop.service || result=$?
+
+    printf '\n%s\n' 'Desktop timers'
+    systemctl --user --no-pager list-timers --all 'restic-*desktop*.timer' || result=$?
+    return "$result"
+}
+
+command=${1:-help}
+if (( $# )); then
+    shift
+fi
+
+case $command in
+    help|-h|--help)
+        require_no_args "$@"
+        show_help
+        ;;
+    status)
+        require_no_args "$@"
+        show_status
+        ;;
+    enable|disable)
+        require_no_args "$@"
+        exec systemctl --user "$command" --now \
+            restic-backup-desktop.timer restic-prune-desktop.timer \
+            restic-check-desktop-full.timer restic-check-desktop-freshness.timer \
+            restic-notify-desktop.timer
+        ;;
+    backup)
+        require_no_args "$@"
+        exec systemctl --user start restic-backup-desktop.service
+        ;;
+    snapshots)
+        require_no_args "$@"
+        source "${XDG_CONFIG_HOME:-$HOME/.config}/restic/desktop.env"
+        exec restic --retry-lock 15m snapshots
+        ;;
+    restore|test)
+        script_dir=$(dirname -- "${BASH_SOURCE[0]}")
+        if [[ $command == test ]]; then
+            set -- --test "$@"
+        fi
+        exec "$script_dir/restic-restore-desktop" "$@"
+        ;;
+    check)
+        if (( $# == 1 )) && [[ $1 == --full ]]; then
+            exec systemctl --user start restic-check-desktop-full.service
+        fi
+        require_no_args "$@"
+        exec systemctl --user start restic-check-desktop.service
+        ;;
+    prune)
+        if (( $# == 1 )) && [[ $1 == --dry-run ]]; then
+            script_dir=$(dirname -- "${BASH_SOURCE[0]}")
+            exec "$script_dir/restic-prune-desktop" --dry-run
+        fi
+        require_no_args "$@"
+        exec systemctl --user start restic-prune-desktop.service
+        ;;
+    logs)
+        require_no_args "$@"
+        exec journalctl --user --no-pager -n 100 -u 'restic-*desktop*.service'
+        ;;
+    *)
+        printf 'Unknown command %s. Run restic-desktop for help.\n' "$command" >&2
+        exit 2
+        ;;
+esac

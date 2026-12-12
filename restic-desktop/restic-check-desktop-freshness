@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+stamp=$1
+if [[ ! -f "$stamp" ]]; then
+    printf '%s\n' 'No successful scheduled desktop backup has been recorded.' >&2
+    exit 1
+fi
+
+last_success=$(date -r "$stamp" +%s)
+now=$(date +%s)
+if (( now - last_success >= 48 * 60 * 60 )); then
+    printf 'No successful scheduled desktop backup in the past 48 hours. Last success was %s.\n' \
+        "$(date -r "$stamp" --iso-8601=seconds)" >&2
+    exit 1
+fi

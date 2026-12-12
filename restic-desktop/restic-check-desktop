@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/restic"
+source "$config_dir/desktop.env"
+
+exec restic --retry-lock 15m check "$@"

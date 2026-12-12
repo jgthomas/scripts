@@ -1,0 +1,11 @@
+[Unit]
+Description=Retry queued desktop restic failure notifications
+ConditionDirectoryNotEmpty=%S/restic-desktop/pending-alerts
+
+[Service]
+Type=oneshot
+StateDirectory=restic-desktop
+TimeoutStartSec=1min
+LogLevelMax=notice
+SyslogLevel=notice
+ExecStart=/usr/bin/restic-notify-desktop %S/restic-desktop

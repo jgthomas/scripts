@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+state_dir=$1
+queue="$state_dir/pending-alerts"
+mkdir -p -m 700 -- "$queue"
+
+if [[ -n ${2:-} ]]; then
+    message=$(mktemp "$state_dir/.alert.XXXXXX")
+    printf '%s\n' "$2" > "$message"
+    mv -- "$message" "$queue/"
+fi
+
+exec 9>"$state_dir/notification.lock"
+flock --timeout 10 9
+shopt -s nullglob dotglob
+for message in "$queue"/*; do
+    IFS= read -r unit < "$message"
+    if notify-send --urgency=critical --app-name=Restic "Restic job failed" \
+        "$unit failed. To see the details, run journalctl --user -u $unit"; then
+        rm -- "$message"
+    else
+        printf '%s\n' 'Desktop notification unavailable. The failure alert remains queued.' >&2
+        break
+    fi
+done

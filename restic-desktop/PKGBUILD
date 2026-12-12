@@ -1,0 +1,62 @@
+pkgname=restic-desktop
+pkgver=0.1.1
+pkgrel=1
+pkgdesc='Desktop restic backups with systemd user timers and failure notifications'
+arch=('any')
+url='https://github.com/jgthomas/scripts'
+license=('GPL-3.0-only')
+depends=('bash' 'coreutils' 'jq' 'libnotify' 'restic' 'systemd' 'util-linux')
+
+_scripts=(
+    restic-desktop
+    restic-backup-desktop
+    restic-prune-desktop
+    restic-check-desktop
+    restic-check-desktop-freshness
+    restic-restore-desktop
+    restic-notify-desktop
+    restic-run-desktop
+)
+_units=(
+    restic-backup-desktop.service
+    restic-backup-desktop.timer
+    restic-prune-desktop.service
+    restic-prune-desktop.timer
+    restic-check-desktop.service
+    restic-check-desktop-full.service
+    restic-check-desktop-full.timer
+    restic-check-desktop-freshness.service
+    restic-check-desktop-freshness.timer
+    restic-notify-failure@.service
+    restic-notify-desktop.service
+    restic-notify-desktop.timer
+)
+source=("${_scripts[@]}" "${_units[@]}")
+sha256sums=(
+    '78bdfd5bb312b01cab82ffeb57b4bb353bd5648de4751d24f3d06f0982b07e98'
+    '5478904d2a172fa016c55bef0350a56edb966209a8fac8eb9f0287ff10e39ea7'
+    '1e6f0e44b5c8ed42dd4a2bc2ffdbf66443852be3f9a8a7aa52ba7c6ff5f8d1d3'
+    'd04d608928cb6ecd574a90bc8a7cc9fee7f3508ddc27ebdbef124a217b3485d1'
+    '0128a3ba6c061df2b50b60116b6568e3fe319bc62526fdfd360fa18b49baebdc'
+    '656bc017ac98a6dc167eae4d172ea31c9944fa2160aaeb4ce3c04853ab5c5cca'
+    '989f73d31adf81be10ffe60e7d2a508acb8e595141b47fb68efd713d7b73dcf4'
+    '93e900ef0a13e4da56b61f55ca054c17720dc50f6c341e914f8ff83f380879ae'
+    '28d194d717ef7660672e2f78cd6670fd87b75a6651ab9680c5a4905a03bc1b2f'
+    'c833e373a2aeb45c9e881daaa14f02299a0806d59940825676bb7785e1ef467d'
+    '11c56e4f06f8ae1642d774677da90b9c5a77b3cc5d52b3f78c0f9f7679903bb9'
+    'cceaf2d47b9850d18b395e15dd06472d7f2f394a754a238fc7a558368097aa14'
+    '01cf803f5a11ff4970c3131f8c0cb9065c6043a4bf028f4092924cd772243168'
+    '910e64e32bd67c32e4904fbc3135d13a1840a90e37004f91c78ddfea29f20ece'
+    'c39632bdac27b64e2ee624f368f05f7e0a7e519a9121a20ff76e7e950469c946'
+    '434acac749358643bf508a3e7c976cba052563779c80e8c48a8c5fe6f49d3400'
+    'f12b37548756b6af01e00526e0a8c3ff1bd3bbad6e5d8002db33761aa4aca972'
+    'a88604dc42c9bbd359d5cb28af06429674cdb6d48c8833230bbdbc06d961d0c8'
+    '90c995e8325fe1ab88ec194a310e821c3b6a3ab4ca9989ce826e64242aacdf28'
+    'c6dd5e605cc8c07bca0e3ea642c8587bebceed03f70f700e24b3809a3c1d3704'
+)
+
+package() {
+    cd "$srcdir"
+    install -D -m755 -t "$pkgdir/usr/bin" "${_scripts[@]}"
+    install -D -m644 -t "$pkgdir/usr/lib/systemd/user" "${_units[@]}"
+}

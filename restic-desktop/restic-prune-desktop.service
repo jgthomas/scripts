@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply retention and prune the desktop restic repository
+After=restic-backup-desktop.service
+OnFailure=restic-notify-failure@%N.service
+OnSuccess=restic-check-desktop.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=6h
+ExecStart=/usr/bin/restic-run-desktop %t/restic-desktop.lock /usr/bin/restic-prune-desktop
